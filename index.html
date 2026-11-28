@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="チェックイン">
+<meta name="theme-color" content="#ff7a00">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>チェックイン共有</title>
+<style>
+  :root {
+    --accent: #ff7a00;
+    --accent-dark: #e06800;
+    --bg: #f6f6f4;
+    --card: #ffffff;
+    --text: #1d1d1f;
+    --sub: #6e6e73;
+    --line: #e3e3e0;
+    --ok: #1f8f4e;
+    --err: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111113; --card: #1c1c1f; --text: #f2f2f2; --sub: #a0a0a6; --line: #2e2e33;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-size: 16px; line-height: 1.5; }
+  body { padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: 12px 16px 8px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  main { padding: 12px 16px; max-width: 640px; margin: 0 auto; }
+  button, .btn { font: inherit; border: none; border-radius: 12px; padding: 12px 16px;
+    background: var(--accent); color: #fff; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    text-decoration: none; }
+  button:active, .btn:active { background: var(--accent-dark); }
+  button.sub { background: var(--card); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  button.icon { background: transparent; color: var(--text); padding: 8px 10px; font-size: 20px; }
+  button:disabled { opacity: .5; }
+  .wide { width: 100%; }
+  .btn.x { background: #000; color: #fff; font-size: 18px; padding: 16px; }
+  @media (prefers-color-scheme: dark) { .btn.x { background: #fff; color: #000; } }
+  .search { display: flex; gap: 8px; margin-bottom: 12px; }
+  input[type=search], input[type=text], textarea {
+    font: inherit; width: 100%; padding: 11px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  textarea { min-height: 88px; resize: vertical; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button { flex: 1; padding: 8px; font-size: 14px; background: var(--card);
+    color: var(--sub); border: 1px solid var(--line); font-weight: 500; }
+  .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  ul.list { list-style: none; margin: 0; padding: 0; background: var(--card);
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+  ul.list li { display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    border-bottom: 1px solid var(--line); cursor: pointer; }
+  ul.list li:last-child { border-bottom: none; }
+  ul.list li:active { background: var(--line); }
+  .cat { width: 36px; height: 36px; border-radius: 50%; background: var(--accent);
+    flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .cat img { width: 26px; height: 26px; }
+  .vname { font-weight: 600; }
+  .vsub { font-size: 13px; color: var(--sub); }
+  .grow { flex: 1; min-width: 0; }
+  .grow > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: none; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--line); border-radius: 30px; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 26px; height: 26px; left: 2px; top: 2px;
+    background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+  .msg { padding: 12px 14px; border-radius: 12px; margin-bottom: 12px; font-size: 14px; white-space: pre-wrap; word-break: break-all; }
+  .msg.err { background: rgba(198,40,40,.1); color: var(--err); }
+  .msg.info { background: rgba(255,122,0,.1); }
+  .msg.ok { background: rgba(31,143,78,.12); color: var(--ok); }
+  .center { text-align: center; }
+  .muted { color: var(--sub); font-size: 13px; }
+  .preview { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; white-space: pre-wrap; word-break: break-all; }
+  .hidden { display: none !important; }
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin 1s linear infinite; margin: 24px auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  code { font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<header>
+  <button class="icon hidden" id="backBtn" aria-label="戻る">‹</button>
+  <h1 id="title">チェックイン</h1>
+  <button class="icon" id="settingsBtn" aria-label="設定">⚙︎</button>
+</header>
+
+<main>
+  <div id="msg"></div>
+
+  <!-- ログイン画面 -->
+  <section id="loginView" class="hidden">
+    <div class="card center">
+      <h2>Foursquare（Swarm）にログイン</h2>
+      <p class="muted">チェックインに使うSwarmのアカウントでログインして、このアプリを許可してください。</p>
+      <button class="wide" id="loginBtn">Foursquareでログイン</button>
+    </div>
+    <div class="card">
+      <h2>うまくいかないとき</h2>
+      <p class="muted">Safariでログインした場合、ホーム画面のアプリには引き継がれません。設定画面でトークンをコピーし、ホーム画面のアプリ側の設定画面に貼り付けてください。</p>
+      <input type="text" id="tokenInputLogin" placeholder="トークンを貼り付け" autocomplete="off" autocapitalize="off">
+      <div style="height:8px"></div>
+      <button class="sub wide" id="tokenSaveLogin">このトークンを使う</button>
+    </div>
+  </section>
+
+  <!-- お店選び -->
+  <section id="listView" class="hidden">
+    <form class="search" id="searchForm">
+      <input type="search" id="q" placeholder="お店・場所を検索" enterkeyhint="search">
+      <button type="submit">検索</button>
+    </form>
+    <div class="tabs">
+      <button id="tabNear" class="on">近く</button>
+      <button id="tabRecent">最近行った</button>
+      <button id="reloadBtn">↻ 現在地</button>
+    </div>
+    <div id="listArea"></div>
+  </section>
+
+  <!-- チェックイン -->
+  <section id="checkinView" class="hidden">
+    <div class="card">
+      <div style="display:flex; gap:12px; align-items:center; margin-bottom:12px">
+        <div class="cat" id="ciIcon"></div>
+        <div class="grow"><div class="vname" id="ciName"></div><div class="vsub" id="ciAddr"></div></div>
+      </div>
+      <textarea id="shout" maxlength="140" placeholder="ひとこと（なくてもOK・140字まで）"></textarea>
+    </div>
+    <div class="card">
+      <div class="row"><span>Xに共有する</span>
+        <label class="switch"><input type="checkbox" id="optX" checked><span class="slider"></span></label></div>
+      <div class="row"><span>SwarmのURLを付ける</span>
+        <label class="switch"><input type="checkbox" id="optUrl" checked><span class="slider"></span></label></div>
+      <div class="row"><span>友達に公開（オフにすると非公開）</span>
+        <label class="switch"><input type="checkbox" id="optPublic" checked><span class="slider"></span></label></div>
+    </div>
+    <button class="wide" id="doCheckin" style="font-size:18px; padding:16px">チェックイン</button>
+  </section>
+
+  <!-- 完了 -->
+  <section id="doneView" class="hidden">
+    <div class="msg ok center" id="doneMsg">チェックインしました</div>
+    <div class="card" id="xCard">
+      <h2>Xの投稿内容</h2>
+      <div class="preview" id="postPreview"></div>
+      <div style="height:12px"></div>
+      <a class="btn x wide" id="xLink" href="#" target="_blank" rel="noopener">𝕏 で投稿する</a>
+      <div style="height:8px"></div>
+      <button class="sub wide" id="copyBtn">文面をコピー</button>
+    </div>
+    <button class="sub wide" id="againBtn">別の場所にチェックイン</button>
+  </section>
+
+  <!-- 設定 -->
+  <section id="settingsView" class="hidden">
+    <div class="card">
+      <h2>アカウント</h2>
+      <p id="whoami" class="muted">—</p>
+      <button class="sub wide" id="logoutBtn">ログアウト</button>
+    </div>
+    <div class="card">
+      <h2>投稿文のテンプレート</h2>
+      <p class="muted">{venue}=店名 / {area}=地域 / {shout}=ひとこと / {url}=SwarmのURL</p>
+      <div class="muted">ひとことがないとき</div>
+      <input type="text" id="tplPlain">
+      <div style="height:8px"></div>
+      <div class="muted">ひとことがあるとき</div>
+      <input type="text" id="tplShout">
+      <div style="height:8px"></div>
+      <button class="sub wide" id="tplReset">元に戻す</button>
+    </div>
+    <div class="card">
+      <h2>トークン（ホーム画面のアプリへの引き継ぎ用）</h2>
+      <p class="muted">他の人に教えないでください。</p>
+      <button class="sub wide" id="tokenCopy">トークンをコピー</button>
+      <div style="height:8px"></div>
+      <input type="text" id="tokenInput" placeholder="トークンを貼り付け" autocomplete="off" autocapitalize="off">
+      <div style="height:8px"></div>
+      <button class="sub wide" id="tokenSave">貼り付けたトークンを使う</button>
+    </div>
+    <p class="muted center"><a href="privacy.html">プライバシーポリシー</a></p>
+  </section>
+</main>
+
+<script>
+(() => {
+  // ===== 設定 =====
+  const CLIENT_ID = 'DLN3YV0URSIM5M4V2RS3M2KZLITDCKBCCOC53OLMJFRUSURG';
+  const API = 'https://api.foursquare.com/v2';
+  const V = '20240109';
+  const REDIRECT_URI = location.origin + location.pathname.replace(/index\.html$/, '');
+  const DEFAULT_TPL_PLAIN = "I'm at {venue} in {area}\n{url}";
+  const DEFAULT_TPL_SHOUT = "{shout} (@ {venue} in {area})\n{url}";
+
+  // ===== 保存 =====
+  const store = {
+    get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+
+  // ===== 画面 =====
+  const $ = (id) => document.getElementById(id);
+  const views = ['loginView', 'listView', 'checkinView', 'doneView', 'settingsView'];
+  let current = null, prevView = 'listView';
+  function show(id, title) {
+    views.forEach(v => $(v).classList.toggle('hidden', v !== id));
+    if (id !== 'settingsView') prevView = id;
+    current = id;
+    $('title').textContent = title || 'チェックイン';
+    $('backBtn').classList.toggle('hidden', !(id === 'checkinView' || id === 'settingsView'));
+    $('settingsBtn').classList.toggle('hidden', id === 'settingsView');
+    window.scrollTo(0, 0);
+  }
+  function msg(text, kind = 'err') {
+    $('msg').innerHTML = '';
+    if (!text) return;
+    const d = document.createElement('div');
+    d.className = 'msg ' + kind; d.textContent = text;
+    $('msg').appendChild(d);
+  }
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // ===== トークン =====
+  let token = store.get('fsq_token');
+  function saveToken(t) {
+    t = (t || '').trim();
+    if (!t) { msg('トークンが空です。'); return false; }
+    token = t; store.set('fsq_token', t); return true;
+  }
+
+  // ログインから戻ってきたとき（#access_token=... または ?code=...）
+  (function handleRedirect() {
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const query = new URLSearchParams(location.search);
+    if (hash.get('access_token')) {
+      saveToken(hash.get('access_token'));
+      history.replaceState(null, '', REDIRECT_URI);
+    } else if (query.get('code')) {
+      history.replaceState(null, '', REDIRECT_URI);
+      setTimeout(() => msg('Foursquareから「code」が返ってきました。トークン方式が使えない可能性があります。この画面を撮ってClaudeに見せてください。'), 0);
+    } else if (query.get('error') || hash.get('error')) {
+      const e = query.get('error') || hash.get('error');
+      history.replaceState(null, '', REDIRECT_URI);
+      setTimeout(() => msg('ログインできませんでした（' + e + '）'), 0);
+    }
+  })();
+
+  // ===== API =====
+  async function api(path, params = {}, method = 'GET') {
+    const u = new URL(API + path);
+    u.searchParams.set('oauth_token', token);
+    u.searchParams.set('v', V);
+    u.searchParams.set('locale', 'ja');
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, v);
+    let res;
+    try {
+      res = await fetch(u.toString(), { method });
+    } catch (e) {
+      throw new Error('通信できませんでした（' + e.message + '）');
+    }
+    let json = null;
+    try { json = await res.json(); } catch {}
+    if (res.status === 401 || json?.meta?.errorType === 'invalid_auth') {
+      store.del('fsq_token'); token = null;
+      show('loginView', 'ログイン');
+      throw new Error('ログインの有効期限が切れたか、無効になりました。もう一度ログインしてください。');
+    }
+    if (!res.ok || (json?.meta?.code && json.meta.code !== 200)) {
+      const detail = json?.meta?.errorDetail || json?.meta?.errorType || ('HTTP ' + res.status);
+      throw new Error('Foursquareのエラー：' + detail);
+    }
+    return json.response;
+  }
+
+  // ===== 位置情報 =====
+  let ll = null;
+  function getLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject(new Error('この端末では位置情報が使えません。'));
+      navigator.geolocation.getCurrentPosition(
+        p => { ll = p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6); resolve(ll); },
+        e => reject(new Error('現在地を取得できませんでした。設定で位置情報を許可してください。（' + e.message + '）')),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+      );
+    });
+  }
+
+  // ===== お店一覧 =====
+  const area = (loc) => {
+    if (!loc) return '';
+    const parts = [loc.city, loc.state].filter(Boolean);
+    const uniq = parts.filter((p, i) => parts.indexOf(p) === i);
+    return uniq.join(', ') || loc.country || '';
+  };
+  const iconUrl = (v) => {
+    const c = (v.categories || []).find(x => x.primary) || (v.categories || [])[0];
+    return c?.icon ? c.icon.prefix + '64' + c.icon.suffix : '';
+  };
+  function renderList(venues, emptyText) {
+    const area_ = $('listArea');
+    if (!venues.length) { area_.innerHTML = '<p class="muted center">' + esc(emptyText || '見つかりませんでした') + '</p>'; return; }
+    const ul = document.createElement('ul'); ul.className = 'list';
+    venues.forEach(v => {
+      const li = document.createElement('li');
+      const ic = iconUrl(v);
+      const dist = v.location?.distance != null ? (v.location.distance < 1000 ? v.location.distance + 'm' : (v.location.distance / 1000).toFixed(1) + 'km') : '';
+      const cat = ((v.categories || [])[0] || {}).name || '';
+      const sub = [dist, cat, v.location?.address].filter(Boolean).join(' ・ ');
+      li.innerHTML = '<div class="cat">' + (ic ? '<img src="' + esc(ic) + '" alt="">' : '') + '</div>' +
+        '<div class="grow"><div class="vname">' + esc(v.name) + '</div><div class="vsub">' + esc(sub) + '</div></div>';
+      li.addEventListener('click', () => openCheckin(v));
+      ul.appendChild(li);
+    });
+    area_.innerHTML = ''; area_.appendChild(ul);
+  }
+  const loading = () => { $('listArea').innerHTML = '<div class="spinner"></div>'; };
+
+  let mode = 'near';
+  function setTab(m) {
+    mode = m;
+    $('tabNear').classList.toggle('on', m === 'near');
+    $('tabRecent').classList.toggle('on', m === 'recent');
+  }
+
+  async function loadNear(query) {
+    setTab('near'); msg(''); loading();
+    try {
+      if (!ll) await getLocation();
+      const r = await api('/venues/search', { ll, query, limit: 40, intent: query ? 'browse' : 'checkin', radius: query ? 5000 : undefined });
+      const vs = (r.venues || []).slice().sort((a, b) => (a.location?.distance ?? 1e9) - (b.location?.distance ?? 1e9));
+      renderList(vs, query ? '「' + query + '」は見つかりませんでした' : '近くに候補がありません');
+    } catch (e) { $('listArea').innerHTML = ''; msg(e.message); }
+  }
+
+  async function loadRecent() {
+    setTab('recent'); msg(''); loading();
+    try {
+      const r = await api('/users/self/checkins', { limit: 100 });
+      const seen = new Set(), vs = [];
+      (r.checkins?.items || []).forEach(c => { if (c.venue && !seen.has(c.venue.id)) { seen.add(c.venue.id); vs.push(c.venue); } });
+      renderList(vs, 'まだチェックイン履歴がありません');
+    } catch (e) { $('listArea').innerHTML = ''; msg(e.message); }
+  }
+
+  // ===== チェックイン =====
+  let selected = null, postText = '';
+  function openCheckin(v) {
+    selected = v; msg('');
+    const ic = iconUrl(v);
+    $('ciIcon').innerHTML = ic ? '<img src="' + esc(ic) + '" alt="">' : '';
+    $('ciName').textContent = v.name;
+    $('ciAddr').textContent = [v.location?.address, area(v.location)].filter(Boolean).join(' ');
+    $('shout').value = '';
+    $('optX').checked = store.get('opt_x', '1') === '1';
+    $('optUrl').checked = store.get('opt_url', '1') === '1';
+    $('optPublic').checked = store.get('opt_public', '1') === '1';
+    $('doCheckin').disabled = false; $('doCheckin').textContent = 'チェックイン';
+    show('checkinView', 'チェックイン');
+  }
+  ['optX', 'optUrl', 'optPublic'].forEach(id => $(id).addEventListener('change', e => {
+    store.set({ optX: 'opt_x', optUrl: 'opt_url', optPublic: 'opt_public' }[id], e.target.checked ? '1' : '0');
+  }));
+
+  function buildPost(venue, shout, url, withUrl) {
+    const tpl = shout ? store.get('tpl_shout', DEFAULT_TPL_SHOUT) : store.get('tpl_plain', DEFAULT_TPL_PLAIN);
+    let t = tpl.replace(/\\n/g, '\n')
+      .replace(/\{venue\}/g, venue.name || '')
+      .replace(/\{area\}/g, area(venue.location))
+      .replace(/\{shout\}/g, shout || '')
+      .replace(/\{url\}/g, withUrl ? (url || '') : '');
+    t = t.replace(/ in \)/g, ')').replace(/ in \n/g, '\n').replace(/ in $/g, '');
+    return t.replace(/\n+$/g, '').trim();
+  }
+
+  $('doCheckin').addEventListener('click', async () => {
+    if (!selected) return;
+    const btn = $('doCheckin'); btn.disabled = true; btn.textContent = 'チェックイン中…';
+    msg('');
+    const shout = $('shout').value.trim();
+    try {
+      const r = await api('/checkins/add', {
+        venueId: selected.id,
+        shout,
+        ll,
+        broadcast: $('optPublic').checked ? 'public' : 'private',
+      }, 'POST');
+      const c = r.checkin || {};
+      const url = c.checkinShortUrl || c.canonicalUrl || (c.venue || selected).canonicalUrl || '';
+      const venue = c.venue || selected;
+      postText = buildPost(venue, shout, url, $('optUrl').checked);
+      $('doneMsg').textContent = '「' + venue.name + '」にチェックインしました';
+      $('postPreview').textContent = postText;
+      $('xLink').href = 'https://x.com/intent/post?text=' + encodeURIComponent(postText);
+      $('xCard').classList.toggle('hidden', !$('optX').checked);
+      show('doneView', '完了');
+    } catch (e) {
+      msg(e.message);
+      btn.disabled = false; btn.textContent = 'チェックイン';
+    }
+  });
+
+  $('copyBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(postText); $('copyBtn').textContent = 'コピーしました'; }
+    catch { $('copyBtn').textContent = 'コピーできませんでした'; }
+    setTimeout(() => { $('copyBtn').textContent = '文面をコピー'; }, 1500);
+  });
+  $('againBtn').addEventListener('click', () => { show('listView'); loadNear(); });
+
+  // ===== 検索・タブ =====
+  $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); $('q').blur(); loadNear($('q').value.trim()); });
+  $('tabNear').addEventListener('click', () => { $('q').value = ''; loadNear(); });
+  $('tabRecent').addEventListener('click', () => loadRecent());
+  $('reloadBtn').addEventListener('click', () => { ll = null; $('q').value = ''; loadNear(); });
+
+  // ===== ログイン =====
+  $('loginBtn').addEventListener('click', () => {
+    const u = new URL('https://foursquare.com/oauth2/authenticate');
+    u.searchParams.set('client_id', CLIENT_ID);
+    u.searchParams.set('response_type', 'token');
+    u.searchParams.set('redirect_uri', REDIRECT_URI);
+    location.href = u.toString();
+  });
+  $('tokenSaveLogin').addEventListener('click', () => { if (saveToken($('tokenInputLogin').value)) start(); });
+
+  // ===== 設定 =====
+  $('settingsBtn').addEventListener('click', async () => {
+    $('tplPlain').value = store.get('tpl_plain', DEFAULT_TPL_PLAIN).replace(/\n/g, '\\n');
+    $('tplShout').value = store.get('tpl_shout', DEFAULT_TPL_SHOUT).replace(/\n/g, '\\n');
+    $('tokenInput').value = '';
+    msg('');
+    show('settingsView', '設定');
+    $('whoami').textContent = token ? '確認中…' : 'ログインしていません';
+    $('logoutBtn').classList.toggle('hidden', !token);
+    if (token) {
+      try {
+        const r = await api('/users/self');
+        const u = r.user || {};
+        $('whoami').textContent = [u.firstName, u.lastName].filter(Boolean).join(' ') + ' としてログイン中';
+      } catch (e) { $('whoami').textContent = e.message; }
+    }
+  });
+  $('backBtn').addEventListener('click', () => {
+    if (current === 'settingsView') { start(); return; }
+    show('listView');
+  });
+  $('tplPlain').addEventListener('change', e => store.set('tpl_plain', e.target.value.replace(/\\n/g, '\n')));
+  $('tplShout').addEventListener('change', e => store.set('tpl_shout', e.target.value.replace(/\\n/g, '\n')));
+  $('tplReset').addEventListener('click', () => {
+    store.del('tpl_plain'); store.del('tpl_shout');
+    $('tplPlain').value = DEFAULT_TPL_PLAIN.replace(/\n/g, '\\n');
+    $('tplShout').value = DEFAULT_TPL_SHOUT.replace(/\n/g, '\\n');
+  });
+  $('logoutBtn').addEventListener('click', () => { store.del('fsq_token'); token = null; start(); });
+  $('tokenCopy').addEventListener('click', async () => {
+    if (!token) { $('tokenCopy').textContent = 'ログインしていません'; return; }
+    try { await navigator.clipboard.writeText(token); $('tokenCopy').textContent = 'コピーしました'; }
+    catch { $('tokenInput').value = token; $('tokenCopy').textContent = '下の欄に表示しました'; }
+    setTimeout(() => { $('tokenCopy').textContent = 'トークンをコピー'; }, 2000);
+  });
+  $('tokenSave').addEventListener('click', () => { if (saveToken($('tokenInput').value)) start(); });
+
+  // ===== 起動 =====
+  function start() {
+    if (!token) { show('loginView', 'ログイン'); return; }
+    show('listView');
+    loadNear();
+  }
+  start();
+})();
+</script>
+</body>
+</html>
