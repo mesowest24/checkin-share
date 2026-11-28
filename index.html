@@ -94,6 +94,12 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   h2 { font-size: 16px; margin: 0 0 8px; }
   code { font-size: 12px; word-break: break-all; }
+  .photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .photos:empty { display: none; }
+  .thumb { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb button { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; padding: 0;
+    border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; line-height: 1; }
 </style>
 </head>
 <body>
@@ -144,6 +150,9 @@
         <div class="grow"><div class="vname" id="ciName"></div><div class="vsub" id="ciAddr"></div></div>
       </div>
       <textarea id="shout" maxlength="140" placeholder="ひとこと（なくてもOK・140字まで）"></textarea>
+      <div class="photos" id="photoArea"></div>
+      <input type="file" id="photoInput" accept="image/*" multiple class="hidden">
+      <button class="sub wide" id="photoBtn" type="button">📷 写真を追加（4枚まで）</button>
     </div>
     <div class="card">
       <div class="row"><span>Xに共有する</span>
@@ -163,7 +172,11 @@
       <h2>Xの投稿内容</h2>
       <div class="preview" id="postPreview"></div>
       <div style="height:12px"></div>
+      <div class="photos" id="donePhotos"></div>
       <a class="btn x wide" id="xLink" href="#" target="_blank" rel="noopener">𝕏 で投稿する</a>
+      <button class="btn x wide hidden" id="xShareBtn" type="button">𝕏 で投稿する（写真付き）</button>
+      <p class="muted hidden" id="shareHint">共有メニューが開いたら「X」を選んでください。文面はコピー済みなので、入っていなければ貼り付けてください。</p>
+      <a class="muted hidden" id="xLinkNoPhoto" href="#" target="_blank" rel="noopener" style="display:block; text-align:center; margin-top:8px">写真なしで投稿する</a>
       <div style="height:8px"></div>
       <button class="sub wide" id="copyBtn">文面をコピー</button>
     </div>
@@ -266,7 +279,7 @@
   })();
 
   // ===== API =====
-  async function api(path, params = {}, method = 'GET') {
+  async function api(path, params = {}, method = 'GET', body = undefined) {
     const u = new URL(API + path);
     u.searchParams.set('oauth_token', token);
     u.searchParams.set('v', V);
@@ -274,7 +287,7 @@
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, v);
     let res;
     try {
-      res = await fetch(u.toString(), { method });
+      res = await fetch(u.toString(), { method, body });
     } catch (e) {
       throw new Error('通信できませんでした（' + e.message + '）');
     }
@@ -362,10 +375,71 @@
     } catch (e) { $('listArea').innerHTML = ''; msg(e.message); }
   }
 
+  // ===== 写真 =====
+  const MAX_PHOTOS = 4, MAX_EDGE = 2048;
+  let photos = []; // { blob, url }
+  function renderPhotos(areaId, removable) {
+    const area_ = $(areaId); area_.innerHTML = '';
+    photos.forEach((p, i) => {
+      const d = document.createElement('div'); d.className = 'thumb';
+      d.innerHTML = '<img src="' + p.url + '" alt="">' + (removable ? '<button type="button" aria-label="削除">×</button>' : '');
+      if (removable) d.querySelector('button').addEventListener('click', () => {
+        URL.revokeObjectURL(p.url); photos.splice(i, 1); renderPhotos(areaId, true); updatePhotoBtn();
+      });
+      area_.appendChild(d);
+    });
+  }
+  function updatePhotoBtn() {
+    $('photoBtn').disabled = photos.length >= MAX_PHOTOS;
+    $('photoBtn').textContent = photos.length ? '📷 写真を追加（' + photos.length + '/' + MAX_PHOTOS + '）' : '📷 写真を追加（4枚まで）';
+  }
+  function clearPhotos() { photos.forEach(p => URL.revokeObjectURL(p.url)); photos = []; renderPhotos('photoArea', true); updatePhotoBtn(); }
+
+  // 長辺2048pxのJPEGに縮小（向きはブラウザが補正）
+  function shrink(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(), src = URL.createObjectURL(file);
+      img.onload = () => {
+        const s = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(src);
+        c.toBlob(b => b ? resolve(b) : reject(new Error('画像を変換できませんでした')), 'image/jpeg', 0.85);
+      };
+      img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('この画像は読み込めませんでした')); };
+      img.src = src;
+    });
+  }
+  $('photoBtn').addEventListener('click', () => $('photoInput').click());
+  $('photoInput').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS - photos.length);
+    e.target.value = '';
+    $('photoBtn').disabled = true; $('photoBtn').textContent = '読み込み中…';
+    for (const f of files) {
+      try { const b = await shrink(f); photos.push({ blob: b, url: URL.createObjectURL(b) }); }
+      catch (err) { msg(err.message); }
+    }
+    renderPhotos('photoArea', true); updatePhotoBtn();
+  });
+
+  async function uploadPhotos(checkinId) {
+    let failed = 0;
+    for (let i = 0; i < photos.length; i++) {
+      $('doCheckin').textContent = '写真を送信中…（' + (i + 1) + '/' + photos.length + '）';
+      const fd = new FormData();
+      fd.append('photo', photos[i].blob, 'photo' + (i + 1) + '.jpg');
+      try { await api('/photos/add', { checkinId, public: 0 }, 'POST', fd); }
+      catch (e) { failed++; console.warn(e); if (/ログイン/.test(e.message)) throw e; }
+    }
+    return failed;
+  }
+
   // ===== チェックイン =====
   let selected = null, postText = '';
   function openCheckin(v) {
     selected = v; msg('');
+    clearPhotos();
     const ic = iconUrl(v);
     $('ciIcon').innerHTML = ic ? '<img src="' + esc(ic) + '" alt="">' : '';
     $('ciName').textContent = v.name;
@@ -405,18 +479,43 @@
         broadcast: $('optPublic').checked ? 'public' : 'private',
       }, 'POST');
       const c = r.checkin || {};
+      let photoNote = '';
+      if (photos.length && c.id) {
+        const failed = await uploadPhotos(c.id);
+        if (failed) photoNote = '\n（写真' + failed + '枚をSwarmに送れませんでした）';
+      }
       const url = c.checkinShortUrl || c.canonicalUrl || (c.venue || selected).canonicalUrl || '';
       const venue = c.venue || selected;
       postText = buildPost(venue, shout, url, $('optUrl').checked);
-      $('doneMsg').textContent = '「' + venue.name + '」にチェックインしました';
+      $('doneMsg').textContent = '「' + venue.name + '」にチェックインしました' + photoNote;
       $('postPreview').textContent = postText;
-      $('xLink').href = 'https://x.com/intent/post?text=' + encodeURIComponent(postText);
+      const intent = 'https://x.com/intent/post?text=' + encodeURIComponent(postText);
+      $('xLink').href = intent; $('xLinkNoPhoto').href = intent;
+      const hasPhotos = photos.length > 0;
+      const canShare = hasPhotos && canShareFiles();
+      $('xLink').classList.toggle('hidden', canShare);
+      $('xShareBtn').classList.toggle('hidden', !canShare);
+      $('shareHint').classList.toggle('hidden', !canShare);
+      $('xLinkNoPhoto').classList.toggle('hidden', !canShare);
+      renderPhotos('donePhotos', false);
       $('xCard').classList.toggle('hidden', !$('optX').checked);
       show('doneView', '完了');
     } catch (e) {
       msg(e.message);
       btn.disabled = false; btn.textContent = 'チェックイン';
     }
+  });
+
+  const toFiles = () => photos.map((p, i) => new File([p.blob], 'photo' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
+  function canShareFiles() {
+    try { return !!(navigator.canShare && navigator.canShare({ files: toFiles() })); } catch { return false; }
+  }
+  $('xShareBtn').addEventListener('click', () => {
+    // 共有メニューより先にクリップボードへ（Xが文面を受け取らない場合の保険）
+    try { navigator.clipboard.writeText(postText).catch(() => {}); } catch {}
+    navigator.share({ files: toFiles(), text: postText }).catch(e => {
+      if (e.name !== 'AbortError') msg('共有メニューを開けませんでした（' + e.message + '）');
+    });
   });
 
   $('copyBtn').addEventListener('click', async () => {
