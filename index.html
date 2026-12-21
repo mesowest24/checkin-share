@@ -50,6 +50,7 @@
   .btn.x { background: #000; color: #fff; font-size: 18px; padding: 16px; }
   @media (prefers-color-scheme: dark) { .btn.x { background: #fff; color: #000; } }
   .search { display: flex; gap: 8px; margin-bottom: 12px; }
+  .search button { flex: none; white-space: nowrap; }
   input[type=search], input[type=text], textarea {
     font: inherit; width: 100%; padding: 11px 12px; border-radius: 12px;
     border: 1px solid var(--line); background: var(--card); color: var(--text); }
@@ -94,6 +95,11 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   h2 { font-size: 16px; margin: 0 0 8px; }
   code { font-size: 12px; word-break: break-all; }
+  .locbar { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 10px; font-size: 13px; color: var(--sub); }
+  .locbar span { flex: 1; min-width: 0; }
+  .locbar span.stale { color: var(--err); }
+  .locbar button { padding: 8px 12px; font-size: 14px; flex: none; }
   .photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
   .photos:empty { display: none; }
   .thumb { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--line); }
@@ -137,7 +143,10 @@
     <div class="tabs">
       <button id="tabNear" class="on">近く</button>
       <button id="tabRecent">最近行った</button>
-      <button id="reloadBtn">↻ 現在地</button>
+    </div>
+    <div class="locbar">
+      <span id="locInfo">📍 現在地：未取得</span>
+      <button id="reloadBtn" type="button">↻ 現在地を更新</button>
     </div>
     <div id="listArea"></div>
   </section>
@@ -306,17 +315,60 @@
   }
 
   // ===== 位置情報 =====
-  let ll = null;
+  let ll = null, llTime = 0, llAcc = null;
+  const STALE_MS = 3 * 60 * 1000; // 3分たったら古い位置とみなす
+  function showLocInfo(text) {
+    const el = $('locInfo');
+    if (text) { el.textContent = text; el.classList.remove('stale'); return; }
+    if (!ll) { el.textContent = '📍 現在地：未取得'; el.classList.remove('stale'); return; }
+    const t = new Date(llTime);
+    const hm = t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0');
+    const acc = llAcc != null ? '・誤差 約' + (llAcc < 1000 ? Math.round(llAcc) + 'm' : (llAcc / 1000).toFixed(1) + 'km') : '';
+    const stale = Date.now() - llTime > STALE_MS;
+    el.textContent = '📍 ' + hm + ' に取得' + acc + (stale ? '（古いかも）' : '');
+    el.classList.toggle('stale', stale);
+  }
+  // 数秒間位置を見続け、押した後に測った中で一番正確なものを使う（前の場所の使い回しを避ける）
   function getLocation() {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('この端末では位置情報が使えません。'));
-      navigator.geolocation.getCurrentPosition(
-        p => { ll = p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6); resolve(ll); },
-        e => reject(new Error('現在地を取得できませんでした。設定で位置情報を許可してください。（' + e.message + '）')),
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+      showLocInfo('📍 現在地を取得中…');
+      const started = Date.now();
+      let best = null, done = false, watchId = null;
+      const finish = (err) => {
+        if (done) return; done = true;
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        clearTimeout(timer);
+        if (best) {
+          ll = best.coords.latitude.toFixed(6) + ',' + best.coords.longitude.toFixed(6);
+          llAcc = best.coords.accuracy; llTime = Date.now();
+          showLocInfo(); resolve(ll);
+        } else {
+          showLocInfo();
+          reject(err || new Error('現在地を取得できませんでした。電波の良い場所でもう一度「現在地を更新」を押してください。'));
+        }
+      };
+      const timer = setTimeout(() => finish(), 8000);
+      watchId = navigator.geolocation.watchPosition(
+        p => {
+          if (p.timestamp < started - 1000) return; // 押す前の古い位置は捨てる
+          if (!best || p.coords.accuracy < best.coords.accuracy) best = p;
+          if (best.coords.accuracy <= 30) finish();
+        },
+        e => {
+          if (e.code === 1) finish(new Error('位置情報の利用が許可されていません。iPhoneの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」でSafari（またはこのアプリ）を許可してください。'));
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
       );
     });
   }
+  // アプリに戻ってきたとき、位置が古ければ自動で取り直す
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !token) return;
+    if (current === 'listView' && mode === 'near' && !$('q').value.trim() && ll && Date.now() - llTime > STALE_MS) {
+      ll = null; loadNear();
+    } else { showLocInfo(); }
+  });
 
   // ===== お店一覧 =====
   const area = (loc) => {
@@ -358,7 +410,7 @@
   async function loadNear(query) {
     setTab('near'); msg(''); loading();
     try {
-      if (!ll) await getLocation();
+      if (!ll || Date.now() - llTime > STALE_MS) await getLocation();
       const r = await api('/venues/search', { ll, query, limit: 40, intent: query ? 'browse' : 'checkin', radius: query ? 5000 : undefined });
       const vs = (r.venues || []).slice().sort((a, b) => (a.location?.distance ?? 1e9) - (b.location?.distance ?? 1e9));
       renderList(vs, query ? '「' + query + '」は見つかりませんでした' : '近くに候補がありません');
@@ -529,7 +581,7 @@
   $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); $('q').blur(); loadNear($('q').value.trim()); });
   $('tabNear').addEventListener('click', () => { $('q').value = ''; loadNear(); });
   $('tabRecent').addEventListener('click', () => loadRecent());
-  $('reloadBtn').addEventListener('click', () => { ll = null; $('q').value = ''; loadNear(); });
+  $('reloadBtn').addEventListener('click', () => { ll = null; loadNear($('q').value.trim()); });
 
   // ===== ログイン =====
   $('loginBtn').addEventListener('click', () => {
